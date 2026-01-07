@@ -1,0 +1,14 @@
+services:
+  mcp-bridge:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      - API_KEY=${API_KEY:-changeme}
+      - MCP_COMMAND=${MCP_COMMAND:-npx}
+      - MCP_ARGS=${MCP_ARGS:-["-y", "@modelcontextprotocol/server-filesystem", "/data"]}
+    volumes:
+      # Mount a directory for the MCP server to access
+      - ./data:/data
+    restart: unless-stopped

@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MCP Web Bridge</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 20px;
+      background: #f5f5f5;
+    }
+    h1 { color: #333; }
+    .card {
+      background: white;
+      border-radius: 8px;
+      padding: 20px;
+      margin-bottom: 20px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    label { display: block; margin-bottom: 5px; font-weight: 600; }
+    input, textarea, select {
+      width: 100%;
+      padding: 10px;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      margin-bottom: 15px;
+      font-family: inherit;
+    }
+    textarea { min-height: 100px; font-family: monospace; }
+    button {
+      background: #007bff;
+      color: white;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 4px;
+      cursor: pointer;
+      margin-right: 10px;
+      margin-bottom: 10px;
+    }
+    button:hover { background: #0056b3; }
+    button:disabled { background: #ccc; cursor: not-allowed; }
+    .btn-secondary { background: #6c757d; }
+    .btn-secondary:hover { background: #545b62; }
+    .output {
+      background: #1e1e1e;
+      color: #d4d4d4;
+      padding: 15px;
+      border-radius: 4px;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      font-family: 'Consolas', 'Monaco', monospace;
+      font-size: 13px;
+      max-height: 400px;
+      overflow-y: auto;
+    }
+    .status { padding: 5px 10px; border-radius: 4px; display: inline-block; }
+    .status.connected { background: #d4edda; color: #155724; }
+    .status.disconnected { background: #f8d7da; color: #721c24; }
+    .tool-list, .resource-list, .prompt-list {
+      display: grid;
+      gap: 10px;
+      margin-bottom: 15px;
+    }
+    .item-card {
+      background: #f8f9fa;
+      padding: 10px;
+      border-radius: 4px;
+      border: 1px solid #e9ecef;
+    }
+    .item-card h4 { margin: 0 0 5px 0; color: #007bff; }
+    .item-card p { margin: 0; color: #666; font-size: 14px; }
+    .item-card button { margin-top: 10px; }
+    .tabs {
+      display: flex;
+      border-bottom: 2px solid #ddd;
+      margin-bottom: 20px;
+    }
+    .tab {
+      padding: 10px 20px;
+      cursor: pointer;
+      border: none;
+      background: none;
+      font-size: 16px;
+      color: #666;
+    }
+    .tab.active { color: #007bff; border-bottom: 2px solid #007bff; margin-bottom: -2px; }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+    .error { color: #dc3545; }
+  </style>
+</head>
+<body>
+  <h1>MCP Web Bridge</h1>
+
+  <div class="card">
+    <label for="apiKey">API Key</label>
+    <input type="password" id="apiKey" placeholder="Enter your API key">
+    <button onclick="checkConnection()">Check Connection</button>
+    <span id="connectionStatus" class="status disconnected">Not checked</span>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" onclick="showTab('tools')">Tools</button>
+    <button class="tab" onclick="showTab('resources')">Resources</button>
+    <button class="tab" onclick="showTab('prompts')">Prompts</button>
+  </div>
+
+  <div id="tools" class="tab-content active">
+    <div class="card">
+      <h3>Available Tools</h3>
+      <button onclick="listTools()">Refresh Tools</button>
+      <div id="toolList" class="tool-list"></div>
+    </div>
+    <div class="card">
+      <h3>Call Tool</h3>
+      <label for="toolName">Tool Name</label>
+      <input type="text" id="toolName" placeholder="e.g., read_file">
+      <label for="toolArgs">Arguments (JSON)</label>
+      <textarea id="toolArgs" placeholder='{"path": "/example.txt"}'>{}</textarea>
+      <button onclick="callTool()">Execute Tool</button>
+    </div>
+  </div>
+
+  <div id="resources" class="tab-content">
+    <div class="card">
+      <h3>Available Resources</h3>
+      <button onclick="listResources()">Refresh Resources</button>
+      <div id="resourceList" class="resource-list"></div>
+    </div>
+    <div class="card">
+      <h3>Read Resource</h3>
+      <label for="resourceUri">Resource URI</label>
+      <input type="text" id="resourceUri" placeholder="e.g., file:///example.txt">
+      <button onclick="readResource()">Read Resource</button>
+    </div>
+  </div>
+
+  <div id="prompts" class="tab-content">
+    <div class="card">
+      <h3>Available Prompts</h3>
+      <button onclick="listPrompts()">Refresh Prompts</button>
+      <div id="promptList" class="prompt-list"></div>
+    </div>
+    <div class="card">
+      <h3>Get Prompt</h3>
+      <label for="promptName">Prompt Name</label>
+      <input type="text" id="promptName" placeholder="e.g., summarize">
+      <label for="promptArgs">Arguments (JSON)</label>
+      <textarea id="promptArgs" placeholder='{"text": "content to summarize"}'>{}</textarea>
+      <button onclick="getPrompt()">Get Prompt</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Output</h3>
+    <button class="btn-secondary" onclick="clearOutput()">Clear</button>
+    <div id="output" class="output">Results will appear here...</div>
+  </div>
+
+  <script>
+    function getApiKey() {
+      return document.getElementById('apiKey').value;
+    }
+
+    async function apiRequest(endpoint, method = 'GET', body = null) {
+      const options = {
+        method,
+        headers: {
+          'Authorization': `Bearer ${getApiKey()}`,
+          'Content-Type': 'application/json',
+        },
+      };
+      if (body) {
+        options.body = JSON.stringify(body);
+      }
+      const response = await fetch(`/api${endpoint}`, options);
+      return response.json();
+    }
+
+    function setOutput(data) {
+      document.getElementById('output').textContent = JSON.stringify(data, null, 2);
+    }
+
+    function clearOutput() {
+      document.getElementById('output').textContent = 'Results will appear here...';
+    }
+
+    function showTab(tabName) {
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+      document.querySelector(`.tab-content#${tabName}`).classList.add('active');
+      document.querySelector(`.tab[onclick="showTab('${tabName}')"]`).classList.add('active');
+    }
+
+    async function checkConnection() {
+      try {
+        const response = await fetch('/health');
+        const data = await response.json();
+        const status = document.getElementById('connectionStatus');
+        if (data.mcp?.connected) {
+          status.textContent = 'MCP Connected';
+          status.className = 'status connected';
+        } else {
+          status.textContent = 'MCP Disconnected';
+          status.className = 'status disconnected';
+        }
+        setOutput(data);
+      } catch (e) {
+        setOutput({ error: e.message });
+      }
+    }
+
+    async function listTools() {
+      try {
+        const data = await apiRequest('/tools');
+        if (data.error) {
+          setOutput(data);
+          return;
+        }
+        const container = document.getElementById('toolList');
+        container.innerHTML = data.tools?.map(tool => `
+          <div class="item-card">
+            <h4>${tool.name}</h4>
+            <p>${tool.description || 'No description'}</p>
+            <button onclick="selectTool('${tool.name}')">Use</button>
+          </div>
+        `).join('') || '<p>No tools available</p>';
+        setOutput(data);
+      } catch (e) {
+        setOutput({ error: e.message });
+      }
+    }
+
+    function selectTool(name) {
+      document.getElementById('toolName').value = name;
+    }
+
+    async function callTool() {
+      try {
+        const name = document.getElementById('toolName').value;
+        const args = JSON.parse(document.getElementById('toolArgs').value || '{}');
+        const data = await apiRequest(`/tools/${name}`, 'POST', args);
+        setOutput(data);
+      } catch (e) {
+        setOutput({ error: e.message });
+      }
+    }
+
+    async function listResources() {
+      try {
+        const data = await apiRequest('/resources');
+        if (data.error) {
+          setOutput(data);
+          return;
+        }
+        const container = document.getElementById('resourceList');
+        container.innerHTML = data.resources?.map(res => `
+          <div class="item-card">
+            <h4>${res.name || res.uri}</h4>
+            <p>${res.description || res.uri}</p>
+            <button onclick="selectResource('${res.uri}')">Read</button>
+          </div>
+        `).join('') || '<p>No resources available</p>';
+        setOutput(data);
+      } catch (e) {
+        setOutput({ error: e.message });
+      }
+    }
+
+    function selectResource(uri) {
+      document.getElementById('resourceUri').value = uri;
+    }
+
+    async function readResource() {
+      try {
+        const uri = document.getElementById('resourceUri').value;
+        const response = await fetch(`/api/resources/${encodeURIComponent(uri)}`, {
+          headers: { 'Authorization': `Bearer ${getApiKey()}` }
+        });
+        const data = await response.json();
+        setOutput(data);
+      } catch (e) {
+        setOutput({ error: e.message });
+      }
+    }
+
+    async function listPrompts() {
+      try {
+        const data = await apiRequest('/prompts');
+        if (data.error) {
+          setOutput(data);
+          return;
+        }
+        const container = document.getElementById('promptList');
+        container.innerHTML = data.prompts?.map(prompt => `
+          <div class="item-card">
+            <h4>${prompt.name}</h4>
+            <p>${prompt.description || 'No description'}</p>
+            <button onclick="selectPrompt('${prompt.name}')">Use</button>
+          </div>
+        `).join('') || '<p>No prompts available</p>';
+        setOutput(data);
+      } catch (e) {
+        setOutput({ error: e.message });
+      }
+    }
+
+    function selectPrompt(name) {
+      document.getElementById('promptName').value = name;
+    }
+
+    async function getPrompt() {
+      try {
+        const name = document.getElementById('promptName').value;
+        const args = JSON.parse(document.getElementById('promptArgs').value || '{}');
+        const data = await apiRequest(`/prompts/${name}`, 'POST', args);
+        setOutput(data);
+      } catch (e) {
+        setOutput({ error: e.message });
+      }
+    }
+
+    // Check connection on load
+    checkConnection();
+  </script>
+</body>
+</html>
